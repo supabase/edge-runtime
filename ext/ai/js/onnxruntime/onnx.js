@@ -1,7 +1,8 @@
 const core = globalThis.Deno.core;
 
-const ONNX_DEPRECATION_MESSAGE = 'Built-in ONNX inference is being considered for deprecation. ' +
-  'If you rely on it, consider moving to an external embeddings or inference API.';
+const ONNX_DEPRECATION_MESSAGE =
+  "Built-in ONNX inference is being considered for deprecation. " +
+  "If you rely on it, consider moving to an external embeddings or inference API.";
 
 const warnedOnnxEntryPoints = new Set();
 

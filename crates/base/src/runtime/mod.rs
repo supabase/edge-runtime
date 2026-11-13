@@ -49,7 +49,6 @@ use deno::deno_webidl;
 use deno::deno_websocket;
 use deno::DenoOptionsBuilder;
 use deno::PermissionsContainer;
-use deno_cache::SqliteBackedCache;
 use deno_core::error::AnyError;
 use deno_core::error::JsError;
 use deno_core::serde_json;
@@ -818,7 +817,6 @@ where
             Some(node_services),
             fs,
           ),
-          deno_cache::deno_cache::init_ops::<SqliteBackedCache>(None),
           deno::runtime::ops::permissions::deno_permissions::init_ops(),
           ops::permissions::base_runtime_permissions::init_ops_and_esm(
             permissions,

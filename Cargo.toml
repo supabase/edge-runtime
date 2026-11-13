@@ -46,7 +46,6 @@ deno_semver = "=0.6.1"
 
 # upstream exts
 deno_broadcast_channel = "0.176.0"
-deno_cache = "0.114.0"
 deno_canvas = "0.51.0"
 deno_console = "0.182.0"
 deno_crypto = "0.196.0"

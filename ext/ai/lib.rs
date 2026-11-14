@@ -47,8 +47,6 @@ deno_core::extension!(
     op_ai_run_model,
     op_ai_init_model,
     op_ai_try_cleanup_unused_session,
-    op_ai_ort_init_session,
-    op_ai_ort_run_session,
   ],
   esm_entry_point = "ext:ai/ai.js",
   esm = [

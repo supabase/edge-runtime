@@ -118,6 +118,7 @@ use tracing::Span;
 use crate::inspector_server::Inspector;
 use crate::snapshot;
 use crate::utils::json;
+use crate::utils::tls::ensure_default_crypto_provider;
 use crate::utils::units::bytes_to_display;
 use crate::utils::units::mib_to_bytes;
 use crate::utils::units::percentage_value;
@@ -441,6 +442,10 @@ where
   #[allow(clippy::unnecessary_literal_unwrap)]
   #[allow(clippy::arc_with_non_send_sync)]
   pub(crate) async fn new(mut worker: Worker) -> Result<Self, Error> {
+    // Everything that builds a rustls config (fetch, `Deno.connectTls`,
+    // `Deno.listenTls`, module downloads) runs inside a runtime.
+    ensure_default_crypto_provider();
+
     let init_opts = worker.init_opts.take();
     let flags = worker.flags.clone();
     let event_metadata = worker.event_metadata.clone();

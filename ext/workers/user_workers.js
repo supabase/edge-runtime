@@ -35,8 +35,14 @@ function redirectStatus(status) {
 }
 
 class UserWorker {
+  #reused = false;
+
   constructor(key) {
     this.key = key;
+  }
+
+  get reused() {
+    return this.#reused;
   }
 
   async fetch(request, options = {}) {
@@ -158,7 +164,9 @@ class UserWorker {
         span.setAttribute("worker.id", key);
         span.setAttribute("worker.reused", reused);
       }
-      return new UserWorker(key);
+      const worker = new UserWorker(key);
+      worker.#reused = reused;
+      return worker;
     } catch (err) {
       if (TRACING_ENABLED) {
         try {

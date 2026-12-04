@@ -30,6 +30,7 @@ use deno_facade::extract_from_file;
 use deno_facade::generate_binary_eszip;
 use deno_facade::EmitterFactory;
 use deno_facade::Metadata;
+use env::install_tls_crypto_provider;
 use env::resolve_deno_runtime_env;
 use flags::get_cli;
 use flags::EszipV2ChecksumKind;
@@ -82,6 +83,9 @@ fn main() -> Result<ExitCode, anyhow::Error> {
         logger::init(verbose, include_source);
       }
     }
+
+    let tls_crypto_provider = install_tls_crypto_provider()?;
+    log::debug!("TLS crypto provider: {tls_crypto_provider}");
 
     #[allow(clippy::single_match)]
     #[allow(clippy::arc_with_non_send_sync)]

@@ -1058,6 +1058,41 @@ async fn test_request_queued_during_boot_does_not_wait_for_long_request() {
 
 #[tokio::test]
 #[serial]
+async fn test_user_worker_reports_whether_it_was_reused() {
+  let tb = TestBedBuilder::new("./test_cases/main_user_worker_reused")
+    .with_per_worker_policy(None)
+    .build()
+    .await;
+
+  let mut res = tb
+    .request(|b| {
+      b.uri("/")
+        .method("GET")
+        .body(Body::empty())
+        .context("can't make request")
+    })
+    .await
+    .unwrap();
+
+  let buf = to_bytes(res.body_mut()).await.unwrap();
+  assert_eq!(
+    res.status(),
+    StatusCode::OK,
+    "{}",
+    String::from_utf8_lossy(&buf)
+  );
+
+  let body: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+  assert_eq!(
+    body,
+    json!({ "first": false, "second": true, "sameKey": true })
+  );
+
+  tb.exit(Duration::from_secs(TESTBED_DEADLINE_SEC)).await;
+}
+
+#[tokio::test]
+#[serial]
 async fn test_request_queued_during_failed_boot_gets_boot_error() {
   // A request that queued up behind a boot that fails should get to try booting
   // the worker itself, rather than sit out the whole wait timeout and report

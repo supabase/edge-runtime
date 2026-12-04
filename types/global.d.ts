@@ -184,7 +184,14 @@ declare namespace EdgeRuntime {
   }
 
   class UserWorker {
-    constructor(key: string);
+    constructor(key: string, reused?: boolean);
+
+    readonly key: string;
+    /**
+     * Whether `create()` handed back a worker that was already running, rather
+     * than booting a new one.
+     */
+    readonly reused: boolean;
 
     fetch(
       request: Request,

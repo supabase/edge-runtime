@@ -93,8 +93,36 @@ interface UserWorkerCreateOptions {
 
   memoryLimitMb?: number | null;
   lowMemoryMultiplier?: number | null;
+  /**
+   * Wall clock limit for the worker in milliseconds. `0` disables it.
+   *
+   * @remarks
+   * Under the `per_worker` policy the limit is split in two halves. When the
+   * first half has passed, the worker is retired: it finishes the requests and
+   * `waitUntil` promises it already has, and the next request for the same
+   * service starts a new worker. When the full limit has passed, the worker is
+   * terminated. A worker created with a 4000 ms limit therefore stops taking
+   * new requests after about 2000 ms.
+   */
   workerTimeoutMs?: number | null;
+  /**
+   * CPU time after which the worker is retired, in milliseconds. `0` disables
+   * the CPU limits.
+   *
+   * @remarks
+   * The CPU timer that interrupts a running isolate is only available on Linux.
+   * On other platforms, such as macOS, the runtime logs
+   * `CPU timer: not enabled (need Linux)` and checks CPU time only when the
+   * isolate yields, so a synchronous loop runs to completion before the limit
+   * applies. Use Linux to verify CPU limits.
+   */
   cpuTimeSoftLimitMs?: number | null;
+  /**
+   * CPU time after which the worker is terminated, in milliseconds.
+   *
+   * @remarks
+   * See {@linkcode cpuTimeSoftLimitMs} for the platform limitation.
+   */
   cpuTimeHardLimitMs?: number | null;
   staticPatterns?: string[] | null;
 
@@ -205,6 +233,23 @@ declare namespace EdgeRuntime {
   }
 
   export function scheduleTermination(): void;
+  /**
+   * Keeps the worker alive until `promise` settles, so work can continue after
+   * the response has been sent. Returns the same promise.
+   *
+   * @remarks
+   * Whether the work completes depends on the supervisor policy the runtime
+   * was started with (`--policy`):
+   *
+   * - `per_worker` (the default): the worker is not dropped early while a
+   *   `waitUntil` promise is pending. It can still be retired, which only stops
+   *   it from taking new requests, and it is still terminated when it reaches
+   *   the full wall clock, CPU or memory limit.
+   * - `oneshot`: the worker is terminated when the response ends, and pending
+   *   `waitUntil` promises are dropped.
+   * - `per_request`: pending promises are not tracked. They keep running only
+   *   while the worker happens to stay alive.
+   */
   export function waitUntil<T>(promise: Promise<T>): Promise<T>;
   export function getRuntimeMetrics(): Promise<RuntimeMetrics>;
   export function applySupabaseTag(src: Request, dest: Request): void;

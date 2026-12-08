@@ -57,6 +57,7 @@ mod request {
   use tokio::sync::oneshot;
   use tokio::time::sleep;
   use tokio_rustls::server::TlsStream;
+  use tokio_util::sync::CancellationToken;
   use tracing::warn;
 
   use crate::server::ServerFlags;
@@ -106,10 +107,29 @@ mod request {
 
     let (upgrade_tx, upgrade_rx) = oneshot::channel();
 
+    // Cancelled when the request idle timeout fires before the worker has
+    // answered.
+    let idle_cut = CancellationToken::new();
+
     // spawn a task to poll the connection and drive the HTTP state
     tokio::task::spawn({
+      let idle_cut = idle_cut.clone();
       async move {
-        match connection.without_shutdown().await {
+        let res = tokio::select! {
+          // Checked in order. When the timeout fires the request sender is
+          // dropped too, which completes the connection future; without
+          // `biased` either branch could win, and the other one keeps the
+          // connection open.
+          biased;
+
+          // Dropping the connection closes our end of the duplex stream. The
+          // worker then sees that the request has gone and aborts its signal,
+          // instead of finding out when it tries to respond.
+          _ = idle_cut.cancelled() => return,
+          res = connection.without_shutdown() => res,
+        };
+
+        match res {
           Err(e) => {
             log::error!(
               "error in {} worker connection: {}",
@@ -158,6 +178,7 @@ mod request {
       resp = request_sender.send_request(req) => resp,
       _ = maybe_cancel_fut => {
         idle_timed_out.store(true, Ordering::Relaxed);
+        idle_cut.cancel();
         Ok(emit_status_code(
           http_v02::StatusCode::GATEWAY_TIMEOUT,
           None,

@@ -17,6 +17,7 @@ use tokio::sync::mpsc::{self};
 use tokio::time::sleep;
 use tokio::time::Instant;
 use tokio::time::Sleep;
+use tokio_util::sync::CancellationToken;
 
 pub(super) enum State {
   Wait,
@@ -291,33 +292,70 @@ where
   }
 }
 
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+/// Wraps a streamed response body. If the inner stream yields nothing for
+/// `duration`, the wrapper yields one error and then ends.
+///
+/// The error matters: the server turns an errored body into an aborted
+/// connection, so the client can tell a response cut by the request idle
+/// timeout from one that finished. Ending the stream without an error would
+/// write the final chunk of a chunked body, which reads as a complete response.
 pub(crate) struct CancelOnWriteTimeout<S> {
   inner: S,
   duration: Duration,
   sleep: Pin<Box<Sleep>>,
+  timed_out: bool,
+  /// The request's connection token. Cancelling it makes the server abort
+  /// the client connection at once, as it does when a worker dies. Without
+  /// it the client waits until the worker is retired.
+  conn_token: Option<CancellationToken>,
 }
 
-impl<S: futures_util::Stream + Unpin> futures_util::Stream
-  for CancelOnWriteTimeout<S>
+impl<S, T, E> futures_util::Stream for CancelOnWriteTimeout<S>
+where
+  S: futures_util::Stream<Item = Result<T, E>> + Unpin,
+  E: Into<BoxError>,
 {
-  type Item = S::Item;
+  type Item = Result<T, BoxError>;
 
   fn poll_next(
     mut self: Pin<&mut Self>,
     cx: &mut std::task::Context<'_>,
   ) -> Poll<Option<Self::Item>> {
+    if self.timed_out {
+      return Poll::Ready(None);
+    }
+
     match Pin::new(&mut self.inner).poll_next(cx) {
       Poll::Ready(v) => {
         let deadline = Instant::now() + self.duration;
 
         self.sleep.as_mut().reset(deadline);
 
-        Poll::Ready(v)
+        Poll::Ready(v.map(|it| it.map_err(Into::into)))
       }
 
       Poll::Pending => {
         if let Poll::Ready(()) = self.sleep.as_mut().poll(cx) {
-          return Poll::Ready(None);
+          self.timed_out = true;
+
+          if let Some(token) = self.conn_token.take() {
+            token.cancel();
+          }
+
+          log::error!(
+            "request idle timeout: streamed response sent nothing for {:?}, aborting it",
+            self.duration
+          );
+
+          return Poll::Ready(Some(Err(
+            std::io::Error::new(
+              std::io::ErrorKind::TimedOut,
+              "request idle timeout: streamed response was idle",
+            )
+            .into(),
+          )));
         }
 
         Poll::Pending
@@ -331,11 +369,17 @@ impl<S: futures_util::Stream + Unpin> futures_util::Stream
 }
 
 impl<S> CancelOnWriteTimeout<S> {
-  pub(crate) fn new(inner: S, duration: Duration) -> Self {
+  pub(crate) fn new(
+    inner: S,
+    duration: Duration,
+    conn_token: Option<CancellationToken>,
+  ) -> Self {
     Self {
       inner,
       duration,
       sleep: Box::pin(sleep(duration)),
+      timed_out: false,
+      conn_token,
     }
   }
 }

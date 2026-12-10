@@ -52,17 +52,14 @@ mod request {
   use hyper_v014::Response;
   use once_cell::sync::Lazy;
   use tokio::io;
-  use tokio::net::TcpStream;
   use tokio::sync::mpsc;
   use tokio::sync::oneshot;
   use tokio::time::sleep;
-  use tokio_rustls::server::TlsStream;
   use tracing::warn;
 
   use crate::server::ServerFlags;
   use crate::timeout::CancelOnWriteTimeout;
   use crate::timeout::ReadTimeoutStream;
-  use crate::timeout::{self};
   use crate::worker::DuplexStreamEntry;
 
   pub(super) async fn handle_request(
@@ -209,6 +206,18 @@ mod request {
     Ok(())
   }
 
+  fn is_expected_disconnect(kind: ErrorKind) -> bool {
+    matches!(
+      kind,
+      ErrorKind::TimedOut
+        | ErrorKind::BrokenPipe
+        | ErrorKind::UnexpectedEof
+        | ErrorKind::ConnectionAborted
+        | ErrorKind::ConnectionReset
+        | ErrorKind::NotConnected
+    )
+  }
+
   async fn relay_upgraded_request_and_response(
     downstream: OnUpgrade,
     parts: http1::Parts<io::DuplexStream>,
@@ -221,35 +230,50 @@ mod request {
       ReadTimeoutStream::with_bypass(upstream)
     };
 
-    let mut downstream = downstream.await.expect("failed to upgrade request");
-
-    match io::copy_bidirectional(&mut upstream, &mut downstream).await {
-      Ok(_) => {}
-      Err(err)
-        if matches!(
-          err.kind(),
-          ErrorKind::TimedOut | ErrorKind::BrokenPipe
-        ) => {}
-      Err(err) if matches!(err.kind(), ErrorKind::UnexpectedEof) => {
-        let Ok(_) =
-          downstream.downcast::<timeout::Stream<TlsStream<TcpStream>>>()
-        else {
-          // TODO(Nyannyacha): It would be better if we send
-          // `close_notify` before shutdown an upstream if downstream is a
-          // TLS stream.
-
-          // INVARIANT: `UnexpectedEof` due to shutdown `DuplexStream` is
-          // only expected to occur in the context of `TlsStream`.
-          panic!("unhandleable unexpected eof");
-        };
+    let mut downstream = match downstream.await {
+      Ok(downstream) => downstream,
+      Err(err) => {
+        // The client can disconnect after the 101 response but before Hyper
+        // hands the upgraded transport to this relay task. That is a normal
+        // connection race, not a runtime invariant violation.
+        log::debug!("downstream disconnected before upgrade: {err}");
+        return;
       }
+    };
 
-      value => {
-        unreachable!("coping between upgraded connections failed: {:?}", value);
+    if let Err(err) =
+      io::copy_bidirectional(&mut upstream, &mut downstream).await
+    {
+      // Once either side closes there is nothing for this detached relay task
+      // to recover. TCP resets and half-close variants are normal WebSocket
+      // lifecycle outcomes; unexpected I/O errors are useful diagnostics but
+      // must not panic the runtime task.
+      if !is_expected_disconnect(err.kind()) {
+        warn!("copying between upgraded connections failed: {err}");
       }
     }
 
     // XXX(Nyannyacha): Here you might want to emit the event metadata.
+  }
+
+  #[cfg(test)]
+  mod tests {
+    use super::*;
+
+    #[test]
+    fn websocket_disconnect_errors_are_expected() {
+      for kind in [
+        ErrorKind::TimedOut,
+        ErrorKind::BrokenPipe,
+        ErrorKind::UnexpectedEof,
+        ErrorKind::ConnectionAborted,
+        ErrorKind::ConnectionReset,
+        ErrorKind::NotConnected,
+      ] {
+        assert!(is_expected_disconnect(kind), "unexpected kind: {kind:?}");
+      }
+      assert!(!is_expected_disconnect(ErrorKind::PermissionDenied));
+    }
   }
 }
 

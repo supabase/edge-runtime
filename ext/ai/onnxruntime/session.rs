@@ -8,10 +8,8 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::debug;
 use tracing::instrument;
-use tracing::trace;
 
 use anyhow::anyhow;
-use anyhow::Context;
 use anyhow::Error;
 use ort::execution_providers::CPUExecutionProvider;
 use ort::execution_providers::CUDAExecutionProvider;

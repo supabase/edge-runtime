@@ -28,9 +28,6 @@ await initializeImageMagick(
 const pipe = await pipeline(
   "image-feature-extraction",
   "Xenova/clip-vit-base-patch32",
-  {
-    device: "auto",
-  },
 );
 
 // Ensure we do not use browser cache

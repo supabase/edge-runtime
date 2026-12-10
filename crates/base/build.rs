@@ -14,7 +14,6 @@ mod supabase_startup_snapshot {
   use deno::deno_permissions::PermissionCheckError;
   use deno::runtime::shared::maybe_transpile_source;
   use deno::PermissionsContainer;
-  use deno_cache::SqliteBackedCache;
   use deno_core::snapshot::create_snapshot;
   use deno_core::snapshot::CreateSnapshotOptions;
   use deno_core::url::Url;
@@ -352,10 +351,6 @@ mod supabase_startup_snapshot {
       ext_runtime::runtime_http::init_ops_and_esm(),
       ext_runtime::runtime_http_start::init_ops_and_esm(),
       ext_node::deno_node::init_ops_and_esm::<Permissions>(None, fs),
-      // NOTE(kallebysantos):
-      // Full `Web Cache API` via `SqliteBackedCache` is disabled. Cache flow is
-      // handled by `ext_ai: Cache Adapter`
-      deno_cache::deno_cache::init_ops_and_esm::<SqliteBackedCache>(None),
       deno::runtime::ops::permissions::deno_permissions::init_ops(),
       ext_runtime::runtime::init_ops_and_esm(),
     ];

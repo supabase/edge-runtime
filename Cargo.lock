@@ -871,7 +871,6 @@ dependencies = [
  "ctor",
  "deno",
  "deno_broadcast_channel",
- "deno_cache",
  "deno_canvas",
  "deno_config",
  "deno_console",
@@ -1957,21 +1956,6 @@ dependencies = [
  "thiserror 2.0.8",
  "tokio",
  "uuid",
-]
-
-[[package]]
-name = "deno_cache"
-version = "0.114.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b42af19228be8d04ed6f664266d48ac6ac64364b3952a8ee0346ffa3cbb830cb"
-dependencies = [
- "async-trait",
- "deno_core",
- "rusqlite",
- "serde",
- "sha2",
- "thiserror 2.0.8",
- "tokio",
 ]
 
 [[package]]

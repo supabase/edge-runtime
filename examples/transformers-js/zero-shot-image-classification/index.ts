@@ -28,18 +28,13 @@ await initializeImageMagick(
   wasmBytes,
 );
 
-// Browser cache is supported by `deno_cache`
-// env.useBrowserCache = true; -> Default config
-
 // Ensure we do not use local models
+env.useBrowserCache = false;
 env.allowLocalModels = false;
 
 const pipe = await pipeline(
   "zero-shot-image-classification",
   "Xenova/clip-vit-base-patch32",
-  {
-    device: "auto",
-  },
 );
 
 const preprocessor = (img) => {

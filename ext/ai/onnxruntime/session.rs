@@ -8,10 +8,8 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::debug;
 use tracing::instrument;
-use tracing::trace;
 
 use anyhow::anyhow;
-use anyhow::Context;
 use anyhow::Error;
 use ort::execution_providers::CPUExecutionProvider;
 use ort::execution_providers::CUDAExecutionProvider;
@@ -121,33 +119,6 @@ fn create_session(model_bytes: &[u8]) -> Result<Arc<Session>, Error> {
   Ok(Arc::new(session))
 }
 
-#[instrument(level = "debug", skip_all, fields(model_bytes = model_bytes.len()), err)]
-pub(crate) async fn load_session_from_bytes(
-  model_bytes: Box<[u8]>,
-) -> Result<SessionWithId, Error> {
-  // Hash off the isolate thread: this runs on every create(bytes) call, even
-  // on a cache hit, and would otherwise count toward the worker's CPU budget.
-  let (session_id, model_bytes) = tokio::task::spawn_blocking(move || {
-    let digest = Sha256::digest(&model_bytes);
-    (faster_hex::hex_string(&digest), model_bytes)
-  })
-  .await
-  .context("failed to calculate checksum")?;
-
-  let mut sessions = SESSIONS.lock().await;
-
-  if let Some(session) = sessions.get(&session_id) {
-    return Ok((session_id, session.clone()).into());
-  }
-
-  trace!(session_id, "new session");
-  let session = create_session(&model_bytes)?;
-
-  sessions.insert(session_id.clone(), session.clone());
-
-  Ok((session_id, session).into())
-}
-
 #[instrument(level = "debug", fields(%model_url), err)]
 pub(crate) async fn load_session_from_url(
   model_url: Url,
@@ -175,10 +146,6 @@ pub(crate) async fn load_session_from_url(
   sessions.insert(session_id.clone(), session.clone());
 
   Ok((session_id, session).into())
-}
-
-pub(crate) async fn get_session(id: &str) -> Option<Arc<Session>> {
-  SESSIONS.lock().await.get(id).cloned()
 }
 
 pub async fn cleanup() -> Result<usize, AnyError> {

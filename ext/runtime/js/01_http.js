@@ -410,4 +410,4 @@ function serveHttp(conn) {
   return new HttpConn(rid, conn.remoteAddr, conn.localAddr);
 }
 
-export { HttpConn, serveHttp };
+export { connErrorSymbol, HttpConn, serveHttp };

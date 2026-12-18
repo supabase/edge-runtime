@@ -1,6 +1,7 @@
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
+use deno::deno_telemetry::OtelSignal;
 use ext_event_worker::events::EventMetadata;
 use opentelemetry::global;
 use opentelemetry::trace::Span as _;
@@ -11,8 +12,13 @@ use opentelemetry::trace::TracerProvider as _;
 use opentelemetry::Context;
 use opentelemetry::KeyValue;
 use opentelemetry_otlp::WithExportConfig;
+use opentelemetry_otlp::WithHttpConfig;
 use opentelemetry_sdk::trace::BatchSpanProcessor;
 use opentelemetry_sdk::trace::TracerProvider;
+
+pub mod compression;
+
+use compression::CompressingClient;
 
 static PROVIDER: OnceLock<Option<TracerProvider>> = OnceLock::new();
 
@@ -22,8 +28,15 @@ pub fn init_if_needed() {
       return None;
     }
 
+    // The HTTP exporter ignores `OTEL_EXPORTER_OTLP_*COMPRESSION`, so the
+    // client applies it.
+    let client =
+      CompressingClient::from_env(reqwest::Client::new(), OtelSignal::Traces)
+        .expect("invalid OTLP compression setting");
+
     let exporter = opentelemetry_otlp::SpanExporter::builder()
       .with_http()
+      .with_http_client(client)
       .with_export_config(opentelemetry_otlp::ExportConfig::default())
       .build()
       .expect("failed to build OTLP span exporter");

@@ -11,6 +11,7 @@ use std::time::Duration;
 use anyhow::bail;
 use anyhow::Context;
 use anyhow::Error;
+use base::runtime::otel::compression::CompressingClient;
 use base::server;
 use base::server::Builder;
 use base::server::RequestIdleTimeout;
@@ -87,9 +88,10 @@ fn main() -> Result<ExitCode, anyhow::Error> {
     #[allow(clippy::arc_with_non_send_sync)]
     let exit_code = match matches.subcommand() {
       Some(("start", sub_matches)) => {
-        deno_telemetry::init(
+        deno_telemetry::init_with_http_client(
           deno::versions::otel_runtime_config(),
           OtelConfig::default(),
+          |signal, client| CompressingClient::from_env(client, signal),
         )?;
         base::runtime::otel::init_if_needed();
 

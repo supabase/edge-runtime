@@ -12,7 +12,7 @@ import {
 
 const ops = core.ops;
 
-const { TypeError } = primordials;
+const { PromisePrototypeCatch, TypeError } = primordials;
 
 const {
   op_user_worker_fetch_send,
@@ -88,21 +88,38 @@ class UserWorker {
       tag.watcherRid,
     );
 
-    const [requestBodyPromiseResult, responsePromiseResult] = await Promise
-      .allSettled([
-        requestBodyPromise,
-        responsePromise,
-      ]);
-
-    if (requestBodyPromiseResult.status === "rejected") {
-      // console.warn(requestBodyPromiseResult.reason);
+    // The request body is streamed to the user worker in the background and
+    // its outcome is never exposed to the caller. It must not gate the
+    // response either: once the request has been answered or rejected, the
+    // body resource is cancelled and the pipe fails on its next write.
+    //
+    // Waiting for the pipe to settle can hang forever when `body` is a branch
+    // of a tee'd stream (e.g. `req.clone()`), because cancelling one branch
+    // does not resolve until the other branch is cancelled as well.
+    // See https://github.com/supabase/edge-runtime/issues/742
+    if (requestBodyPromise !== null) {
+      PromisePrototypeCatch(requestBodyPromise, () => {});
     }
 
-    if (responsePromiseResult.status === "rejected") {
-      throw responsePromiseResult.reason;
+    let result;
+
+    try {
+      result = await responsePromise;
+    } catch (err) {
+      // No response is coming, so there is nothing left to deliver the body
+      // to.
+      //
+      // The resource is deliberately left open once the worker has answered:
+      // closing it ends the request body short of its declared length, which
+      // aborts the connection that the response body is still arriving on.
+      // The pipe closes it when it finishes or fails.
+      if (requestBodyRid !== null) {
+        core.tryClose(requestBodyRid);
+      }
+
+      throw err;
     }
 
-    const result = responsePromiseResult.value;
     const response = {
       headers: result.headers,
       status: result.status,

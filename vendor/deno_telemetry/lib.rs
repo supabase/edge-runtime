@@ -617,10 +617,33 @@ pub struct OtelGlobals {
 
 pub static OTEL_GLOBALS: OnceCell<OtelGlobals> = OnceCell::new();
 
+pub use hyper_client::HyperClient;
+
+/// The telemetry signal an exporter's HTTP client is built for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtelSignal {
+  Traces,
+  Metrics,
+  Logs,
+}
+
 pub fn init(
   rt_config: OtelRuntimeConfig,
   config: OtelConfig,
 ) -> deno_core::anyhow::Result<()> {
+  init_with_http_client(rt_config, config, |_, client| Ok(client))
+}
+
+/// Same as [`init`], but lets embedders wrap the HTTP client used by each
+/// signal's exporter.
+pub fn init_with_http_client<C>(
+  rt_config: OtelRuntimeConfig,
+  config: OtelConfig,
+  make_client: impl Fn(OtelSignal, HyperClient) -> deno_core::anyhow::Result<C>,
+) -> deno_core::anyhow::Result<()>
+where
+  C: opentelemetry_http::HttpClient + 'static,
+{
   // Parse the `OTEL_EXPORTER_OTLP_PROTOCOL` variable. The opentelemetry_*
   // crates don't do this automatically.
   // TODO(piscisaureus): enable GRPC support.
@@ -686,7 +709,7 @@ pub fn init(
   let client = hyper_client::HyperClient::new()?;
 
   let span_exporter = HttpExporterBuilder::default()
-    .with_http_client(client.clone())
+    .with_http_client(make_client(OtelSignal::Traces, client.clone())?)
     .with_protocol(protocol)
     .build_span_exporter()?;
   let mut span_processor =
@@ -709,7 +732,7 @@ pub fn init(
     }
   };
   let metric_exporter = HttpExporterBuilder::default()
-    .with_http_client(client.clone())
+    .with_http_client(make_client(OtelSignal::Metrics, client.clone())?)
     .with_protocol(protocol)
     .build_metrics_exporter(temporality)?;
   let metric_reader = DenoPeriodicReader::new(metric_exporter);
@@ -719,7 +742,7 @@ pub fn init(
     .build();
 
   let log_exporter = HttpExporterBuilder::default()
-    .with_http_client(client)
+    .with_http_client(make_client(OtelSignal::Logs, client)?)
     .with_protocol(protocol)
     .build_log_exporter()?;
   let log_processor =

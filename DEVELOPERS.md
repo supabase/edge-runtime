@@ -225,3 +225,15 @@ can simply replace it by adding arguments as shown below.
      --main-service ./examples/main \
      --event-worker ./examples/event-manager
 ```
+
+## User worker memory-time
+
+Shutdown reports `memory_used.accumulated_byte_seconds` for each user worker.
+Each V8 reading of used heap plus external bytes applies until the next reading,
+including idle time between requests. For example, a worker holding 16 MiB for
+10 seconds accumulates 167,772,160 byte-seconds. The existing `heap`, `external`
+and `total` fields still describe memory at shutdown.
+
+Sampling starts after isolate creation, reuses event-loop and GC checks, and
+ends at the terminal V8 reading. Short spikes between readings can be missed.
+Missing reports and invalid measurements omit the field.

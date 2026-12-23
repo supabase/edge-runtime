@@ -46,3 +46,6 @@ pub struct MemCheckState {
   pub current: WorkerHeapStatistics,
   pub exceeded: bool,
 }
+
+mod memory_time;
+pub use memory_time::MemoryTimeAccumulator;

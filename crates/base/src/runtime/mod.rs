@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::RwLock;
 use std::task::Poll;
 use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::anyhow;
 use anyhow::bail;
@@ -18,6 +19,7 @@ use anyhow::Context;
 use anyhow::Error;
 use arc_swap::ArcSwapOption;
 use base_mem_check::MemCheckState;
+use base_mem_check::MemoryTimeAccumulator;
 use base_mem_check::WorkerHeapStatistics;
 use base_rt::get_current_cpu_time_ns;
 use base_rt::BlockingScopeCPUUsage;
@@ -175,13 +177,20 @@ struct MemCheck {
 
 impl MemCheck {
   fn check(&self, isolate: &mut Isolate) -> usize {
-    let Some(limit) = self.limit else {
-      return 0;
-    };
-
     let mut stats = HeapStatistics::default();
 
     isolate.get_heap_statistics(&mut stats);
+    let now = Instant::now();
+    let used_bytes = stats
+      .used_heap_size()
+      .saturating_add(stats.external_memory());
+    if let Some(usage) = isolate.get_slot_mut::<MemoryTimeAccumulator>() {
+      usage.observe(now, used_bytes);
+    }
+
+    let Some(limit) = self.limit else {
+      return 0;
+    };
 
     // NOTE: https://stackoverflow.com/questions/41541843/nodejs-v8-getheapstatistics-method
     let malloced_bytes = if SHOULD_INCLUDE_MALLOCED_MEMORY_ON_MEMCHECK
@@ -196,12 +205,7 @@ impl MemCheck {
 
     // XXX(Nyannyacha): Should we instead apply a size that reflects the
     // committed heap? (but it can be bloated)
-    let used_heap_bytes = stats.used_heap_size();
-    let external_bytes = stats.external_memory();
-
-    let total_bytes = malloced_bytes
-      .saturating_add(used_heap_bytes)
-      .saturating_add(external_bytes);
+    let total_bytes = malloced_bytes.saturating_add(used_bytes);
 
     let heap_stats = WorkerHeapStatistics::from(&stats);
     let mut state = self.state.write().unwrap();
@@ -910,6 +914,15 @@ where
         };
 
         let mut js_runtime = JsRuntime::new(runtime_options);
+        if is_user_worker {
+          let isolate = js_runtime.v8_isolate();
+          let mut stats = HeapStatistics::default();
+          isolate.get_heap_statistics(&mut stats);
+          isolate.set_slot(MemoryTimeAccumulator::new(
+            Instant::now(),
+            stats.used_heap_size().saturating_add(stats.external_memory()),
+          ));
+        }
 
         let dispatch_fns = {
           let context = js_runtime.main_context();

@@ -16,12 +16,14 @@ pub struct BootFailureEvent {
   pub msg: String,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Default)]
 pub struct WorkerMemoryUsed {
   pub total: usize,
   pub heap: usize,
   pub external: usize,
   pub mem_check_captured: MemCheckState,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub accumulated_byte_seconds: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy)]
@@ -129,4 +131,19 @@ pub struct IncomingEvent {
   event_type: Option<String>,
   data: Option<Vec<u8>>,
   done: bool,
+}
+
+#[test]
+fn shutdown_memory_time_is_optional() {
+  use deno_core::serde_json;
+
+  let legacy = serde_json::to_value(WorkerMemoryUsed::default()).unwrap();
+  assert!(legacy.get("accumulated_byte_seconds").is_none());
+
+  let mut memory: WorkerMemoryUsed = serde_json::from_value(legacy).unwrap();
+  assert_eq!(memory.accumulated_byte_seconds, None);
+
+  memory.accumulated_byte_seconds = Some(0.125);
+  let event = serde_json::to_value(memory).unwrap();
+  assert_eq!(event["accumulated_byte_seconds"], 0.125);
 }

@@ -76,6 +76,7 @@ deno_core::extension!(
     op_user_worker_create,
     op_user_worker_fetch_build,
     op_user_worker_fetch_send,
+    op_user_worker_get,
     op_user_worker_cleanup_idle_workers,
     op_user_worker_mem_stats,
   ],
@@ -712,11 +713,34 @@ pub async fn op_user_worker_fetch_send(
   Ok(response)
 }
 
+/// The key of the worker a create would reuse for `pool_key`, if there is one.
+/// It is handed out to be sent a request, as a create hands it out.
+#[op2(async)]
+#[string]
+pub async fn op_user_worker_get(
+  state: Rc<RefCell<OpState>>,
+  #[string] pool_key: String,
+) -> Option<String> {
+  let rx = {
+    let op_state = state.borrow();
+    let (tx, rx) = oneshot::channel();
+    op_state
+      .borrow::<mpsc::UnboundedSender<UserWorkerMsgs>>()
+      .send(UserWorkerMsgs::Get(pool_key, tx))
+      .ok()?;
+    rx
+  };
+
+  rx.await.ok().flatten().map(|it| it.to_string())
+}
+
+/// Stops idle workers, at most `max` of them unless that is 0.
 #[op2(async)]
 #[number]
 pub async fn op_user_worker_cleanup_idle_workers(
   state: Rc<RefCell<OpState>>,
   #[number] timeout_ms: usize,
+  #[number] max: usize,
 ) -> usize {
   let msg_tx = {
     state
@@ -727,7 +751,11 @@ pub async fn op_user_worker_cleanup_idle_workers(
 
   let (tx, rx) = oneshot::channel();
   if msg_tx
-    .send(UserWorkerMsgs::TryCleanupIdleWorkers(timeout_ms, tx))
+    .send(UserWorkerMsgs::TryCleanupIdleWorkers(
+      timeout_ms,
+      (max > 0).then_some(max),
+      tx,
+    ))
     .is_err()
   {
     return 0;

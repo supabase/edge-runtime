@@ -17,6 +17,7 @@ const { TypeError } = primordials;
 const {
   op_user_worker_fetch_send,
   op_user_worker_create,
+  op_user_worker_get,
   op_user_worker_cleanup_idle_workers,
   op_user_worker_mem_stats,
 } = ops;
@@ -181,8 +182,16 @@ class UserWorker {
     }
   }
 
-  static async tryCleanupIdleWorkers(timeoutMs) {
-    return await op_user_worker_cleanup_idle_workers(timeoutMs);
+  static async get(poolKey) {
+    const key = await op_user_worker_get(poolKey);
+    if (!key) return null;
+    const worker = new UserWorker(key);
+    worker.#reused = true;
+    return worker;
+  }
+
+  static async tryCleanupIdleWorkers(timeoutMs, max = 0) {
+    return await op_user_worker_cleanup_idle_workers(timeoutMs, max);
   }
 
   static async memStats() {

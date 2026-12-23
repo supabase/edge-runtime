@@ -86,6 +86,56 @@ pub enum EszipPayloadKind {
   Eszip(EszipV2),
 }
 
+/// What an eszip is read from: a buffer the main worker shares, which a worker
+/// reads without a copy of its own, or bytes of its own.
+#[derive(Debug)]
+pub enum EszipBytes {
+  Shared(JsBuffer),
+  Owned(Vec<u8>),
+}
+
+impl AsRef<[u8]> for EszipBytes {
+  fn as_ref(&self) -> &[u8] {
+    match self {
+      Self::Shared(buffer) => buffer,
+      Self::Owned(bytes) => bytes,
+    }
+  }
+}
+
+/// What the bundler puts in front of an eszip it compressed with brotli.
+const BROTLI_MARKER: &[u8] = b"EZBR";
+
+/// An eszip's bytes out of the compression they may come in.
+///
+/// They are read into memory reserved for many times what came, which costs
+/// nothing until it is written: a buffer that grew as it filled would leave
+/// twice its size behind in the ones it outgrew.
+async fn uncompressed(bytes: EszipBytes) -> Result<EszipBytes, AnyError> {
+  const RESERVED_TIMES: usize = 16;
+
+  if !bytes.as_ref().starts_with(BROTLI_MARKER) {
+    return Ok(bytes);
+  }
+
+  tokio::task::spawn_blocking(move || {
+    let compressed = &bytes.as_ref()[BROTLI_MARKER.len()..];
+    let mut eszip = Vec::new();
+
+    // More than there is address space for is not to be had: it grows then.
+    let _ = eszip.try_reserve_exact(compressed.len() * RESERVED_TIMES);
+
+    std::io::Read::read_to_end(
+      &mut brotli::Decompressor::new(compressed, 64 * 1024),
+      &mut eszip,
+    )
+    .context("failed to decompress the eszip")?;
+
+    Ok(EszipBytes::Owned(eszip))
+  })
+  .await?
+}
+
 async fn read_u32<R: futures::io::AsyncRead + Unpin>(
   reader: &mut R,
 ) -> Result<u32, ParseError> {
@@ -246,7 +296,7 @@ pub enum EszipDataSectionMetadata {
 
 #[derive(Debug, Clone)]
 pub struct EszipDataSection {
-  inner: Arc<Mutex<Cursor<Vec<u8>>>>,
+  inner: Arc<Mutex<Cursor<EszipBytes>>>,
   modules: EszipV2Modules,
   options: eszip::v2::Options,
   initial_offset: u64,
@@ -259,7 +309,7 @@ pub struct EszipDataSection {
 
 impl EszipDataSection {
   pub fn new(
-    inner: Cursor<Vec<u8>>,
+    inner: Cursor<EszipBytes>,
     initial_offset: u64,
     modules: EszipV2Modules,
     options: eszip::v2::Options,
@@ -354,7 +404,7 @@ impl EszipDataSection {
     let mut io = AllowStdIo::new({
       // NOTE: 4 byte offset in the middle represents the full source length.
       inner.set_position(self.initial_offset + 4 + loc.source_offset as u64);
-      inner.by_ref()
+      &mut *inner
     });
 
     let source_bytes = 'scope: {
@@ -402,7 +452,7 @@ impl EszipDataSection {
           opt @ None => {
             let mut io = AllowStdIo::new({
               inner.set_position(self.initial_offset);
-              inner.by_ref()
+              &mut *inner
             });
 
             let sources_len = read_u32(&mut io).await? as usize;
@@ -422,7 +472,7 @@ impl EszipDataSection {
             + 4
             + loc.source_map_offset as u64,
         );
-        inner.by_ref()
+        &mut *inner
       });
 
       let wake_guard = scopeguard::guard(&self.modules, |modules| {
@@ -492,7 +542,7 @@ impl EszipDataSection {
     let mut inner = this.inner.try_lock_owned().unwrap();
     let mut io = AllowStdIo::new({
       inner.set_position(this.initial_offset);
-      inner.by_ref()
+      &mut *inner
     });
 
     let sources_len = read_u32(&mut io).await? as usize;
@@ -683,10 +733,11 @@ pub async fn payload_to_eszip(
     EszipPayloadKind::Eszip(eszip) => Ok(LazyLoadableEszip::new(eszip, None)),
     _ => {
       let bytes = match eszip_payload_kind {
-        EszipPayloadKind::JsBufferKind(js_buffer) => Vec::from(&*js_buffer),
-        EszipPayloadKind::VecKind(vec) => vec,
+        EszipPayloadKind::JsBufferKind(buffer) => EszipBytes::Shared(buffer),
+        EszipPayloadKind::VecKind(bytes) => EszipBytes::Owned(bytes),
         _ => unreachable!(),
       };
+      let bytes = uncompressed(bytes).await?;
 
       let mut io = AllowStdIo::new(Cursor::new(bytes));
       let mut bufreader = BufReader::new(&mut io);

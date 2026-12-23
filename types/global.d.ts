@@ -87,6 +87,11 @@ interface UserWorkerCreateOptions {
   customModuleRoot?: string | null;
   permissions?: PermissionsOptions | null;
 
+  /**
+   * The function's eszip, plain or as the bundler stores it: compressed with
+   * brotli, behind `EZBR`. The worker reads it in this buffer, without a copy,
+   * so nothing may write to it while the worker is up.
+   */
   maybeEszip?: Uint8Array | null;
   maybeEntrypoint?: string | null;
   maybeModuleCode?: string | null;

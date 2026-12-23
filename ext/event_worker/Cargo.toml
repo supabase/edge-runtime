@@ -19,7 +19,7 @@ log.workspace = true
 serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-uuid = { workspace = true, features = ["serde"] }
+uuid.workspace = true
 
 [features]
 tracing = []

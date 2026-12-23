@@ -18,6 +18,7 @@ on:
       - 'Cargo.lock'
       - 'Cargo.toml'
       - 'rust-toolchain.toml'
+      - '.github/workflows/ci.yml'
   push:
     branches:
       - main
@@ -69,6 +70,10 @@ jobs:
     if: github.event.pull_request.draft == false
     name: 'cargo test'
     runs-on: blacksmith-4vcpu-ubuntu-2404
+    permissions:
+      contents: read
+      # to mint the token for the test eszip binaries
+      id-token: write
     steps:
       - name: Install deps
         run: |
@@ -102,6 +107,35 @@ jobs:
       - name: Install ONNX Runtime Library
         run: cp -r vendor/onnxruntime/linux/amd64 /tmp/onnxruntime
 
+      # The organization rejects long-lived tokens, so mint a read-only token for
+      # edge-runtime-test-eszip, granted by gh-org-manager's policy/apps/edge-runtime-ci.toml.
+      # supabase/gh-org-manager/actions/mint-token is internal and a public repository can't
+      # use it, so this makes the same request.
+      - name: Mint token for test eszip binaries
+        id: eszip-token
+        if: |
+          github.actor != 'dependabot[bot]' &&
+          (
+            github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository
+          )
+        env:
+          SERVER_URL: https://6bcmt2ap3kmkyzs4wipclhtawm0wkpro.lambda-url.eu-central-1.on.aws/token
+          AUDIENCE: oidc-gh.supabase.internal
+        run: |
+          set -euo pipefail
+          oidc=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r .value)
+          echo "::add-mask::$oidc"
+          if ! resp=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $oidc" -H "Content-Type: application/json" \
+            --data '{"app":"edge-runtime-ci","repositories":["edge-runtime-test-eszip"]}' "$SERVER_URL"); then
+            # failure bodies are {"error": "<reason>"} and never contain a token
+            echo "::error::token mint failed: $(jq -r '.error // .' <<<"$resp" 2>/dev/null || printf '%s' "$resp")"
+            exit 1
+          fi
+          token=$(jq -er .token <<<"$resp")
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
       - name: Prepare test eszip binaries
         if: |
           github.actor != 'dependabot[bot]' &&
@@ -113,7 +147,8 @@ jobs:
         with:
           repository: ${{ env.ESZIP_TESTDATA_REPO }}
           path: ./edge-runtime-test-eszip
-          token: ${{ secrets.EDGE_RUNTIME_ORG_TOKEN }}
+          token: ${{ steps.eszip-token.outputs.token }}
+          persist-credentials: false
       - name: Decompress test eszip binaries
         if: |
           github.actor != 'dependabot[bot]' &&

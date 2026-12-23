@@ -10,7 +10,6 @@ use crate::worker::supervisor::{self};
 use crate::worker::DuplexStreamEntry;
 use crate::worker::WorkerCx;
 use anyhow::Error;
-use base_mem_check::MemCheckState;
 use ext_event_worker::events::ShutdownEvent;
 use ext_event_worker::events::ShutdownReason;
 use ext_event_worker::events::UncaughtExceptionEvent;
@@ -138,12 +137,7 @@ impl WorkerDriver for Managed {
         termination_event_sender.send(WorkerEvents::Shutdown(ShutdownEvent {
           reason: ShutdownReason::TerminationRequested,
           cpu_time_used: 0,
-          memory_used: WorkerMemoryUsed {
-            total: 0,
-            heap: 0,
-            external: 0,
-            mem_check_captured: MemCheckState::default(),
-          },
+          memory_used: WorkerMemoryUsed::default(),
         }));
 
       let data_ptr_mut =

@@ -6,6 +6,9 @@
 //! If you need to call a v8 function that has side effects that might be calling the deno ops, you
 //! can safely call it through [`V8TaskSpawner`].
 
+use std::time::Instant;
+
+use base_mem_check::MemoryTimeAccumulator;
 use deno_core::v8;
 use deno_core::JsRuntime;
 use deno_core::V8TaskSpawner;
@@ -36,7 +39,14 @@ pub extern "C" fn v8_handle_termination(
 
   isolate.get_heap_statistics(&mut heap_stats);
 
+  let now = Instant::now();
+  // Take the isolate slot once, without locking in the interrupt.
+  let accumulated_byte_seconds = isolate
+    .remove_slot::<MemoryTimeAccumulator>()
+    .and_then(|usage| usage.finish(now));
+
   let usage = IsolateMemoryStats {
+    accumulated_byte_seconds,
     used_heap_size: heap_stats.used_heap_size(),
     external_memory: heap_stats.external_memory(),
   };

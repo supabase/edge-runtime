@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::anyhow;
-use base_mem_check::MemCheckState;
 use base_rt::RuntimeState;
 use cpu_timer::CPUTimer;
 use deno_core::v8;
@@ -47,6 +46,7 @@ pub use v8_handler::*;
 pub struct IsolateMemoryStats {
   pub used_heap_size: usize,
   pub external_memory: usize,
+  pub accumulated_byte_seconds: Option<f64>,
 }
 
 pub struct Tokens {
@@ -353,6 +353,7 @@ pub fn create_supervisor(
           total: v.used_heap_size + v.external_memory,
           heap: v.used_heap_size,
           external: v.external_memory,
+          accumulated_byte_seconds: v.accumulated_byte_seconds,
           mem_check_captured: tokio::task::spawn_blocking(move || {
             *mem_check_state.read().unwrap()
           })
@@ -365,12 +366,7 @@ pub fn create_supervisor(
             log::warn!("isolate memory usage sender dropped");
           }
 
-          WorkerMemoryUsed {
-            total: 0,
-            heap: 0,
-            external: 0,
-            mem_check_captured: MemCheckState::default(),
-          }
+          WorkerMemoryUsed::default()
         }
       };
 

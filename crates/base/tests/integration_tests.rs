@@ -4126,6 +4126,7 @@ async fn test_user_workers_cleanup_idle_workers() {
     if ev.reason != ShutdownReason::EarlyDrop {
       break;
     }
+    assert!(ev.memory_used.accumulated_byte_seconds.unwrap() > 0.0);
     return;
   }
 

@@ -8890,7 +8890,7 @@ dependencies = [
 [[package]]
 name = "v8"
 version = "130.0.7"
-source = "git+https://github.com/supabase/rusty_v8?tag=v130.0.7-patch.1#1e075391ef6cf04414e5e0e229174426a1ce93a2"
+source = "git+https://github.com/supabase/rusty_v8?tag=v130.0.7-patch.2#3d33c86c32a712925ad464b6880a968a32c0458e"
 dependencies = [
  "bindgen",
  "bitflags 2.6.0",

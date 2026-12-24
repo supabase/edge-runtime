@@ -41,21 +41,21 @@ let
 
     "aarch64-linux" = {
       archive = {
-        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7/librusty_v8_release_aarch64-unknown-linux-gnu.a.gz";
-        sha256 = "sha256-8YupKkWyFn8oZ+RbEzcigdgwvIRjzE5GW7OSnmkIYHU=";
+        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7-patch.2/librusty_v8_release_aarch64-unknown-linux-gnu.a.gz";
+        sha256 = "sha256-mxwubkPeM7PzTYd93m+B0QW4dIlxn1yHtL2/GmAkHb8=";
       };
       binding = {
-        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7/src_binding_release_aarch64-unknown-linux-gnu.rs";
+        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7-patch.2/src_binding_release_aarch64-unknown-linux-gnu.rs";
         sha256 = "sha256-sq8JII71BvnI43jNMm5yCj8WgGQ1K9n7AcOCJsfklRQ=";
       };
     };
     "x86_64-linux" = {
       archive = {
-        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7-patch.1/librusty_v8_release_x86_64-unknown-linux-gnu.a.gz";
-        sha256 = "sha256-4tF7bHXad7K1ADwv3r718HUawEixSEOR5fNoBYJkFsA=";
+        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7-patch.2/librusty_v8_release_x86_64-unknown-linux-gnu.a.gz";
+        sha256 = "sha256-VJfrRp5U8xN+OihsN+wnOZiMVJWrWCQ2ChqknlKuejQ=";
       };
       binding = {
-        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7/src_binding_release_x86_64-unknown-linux-gnu.rs";
+        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7-patch.2/src_binding_release_x86_64-unknown-linux-gnu.rs";
         sha256 = "sha256-sq8JII71BvnI43jNMm5yCj8WgGQ1K9n7AcOCJsfklRQ=";
       };
     };

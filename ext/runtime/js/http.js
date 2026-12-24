@@ -2,14 +2,14 @@ import "ext:deno_http/01_http.js";
 
 import { core, internals, primordials } from "ext:core/mod.js";
 import { enterRequestContext } from "ext:runtime/request_context.js";
-import { RequestPrototype } from "ext:deno_fetch/23_request.js";
+import { abortRequest, RequestPrototype } from "ext:deno_fetch/23_request.js";
 import {
   fromInnerResponse,
   newInnerResponse,
   ResponsePrototype,
 } from "ext:deno_fetch/23_response.js";
 import { upgradeWebSocket } from "ext:deno_http/02_websocket.ts";
-import { HttpConn } from "ext:runtime/01_http.js";
+import { connErrorSymbol, HttpConn } from "ext:runtime/01_http.js";
 import {
   builtinTracer,
   ContextManager,
@@ -36,6 +36,10 @@ const {
   ArrayPrototypeMap,
   ArrayPrototypePush,
   SafeArrayIterator,
+  SafeSet,
+  SafeSetIterator,
+  SetPrototypeAdd,
+  SetPrototypeDelete,
   ObjectPrototypeIsPrototypeOf,
   SafePromisePrototypeFinally,
 } = primordials;
@@ -150,10 +154,14 @@ function serve(args1, args2) {
 
   const handleHttp = async (conn) => {
     const currentHttpConn = serveHttp(conn);
+    // Requests on this connection that have not been answered yet.
+    const pendingRequests = new SafeSet();
 
     try {
       for await (const requestEvent of currentHttpConn) {
         ACTIVE_REQUESTS++;
+        const request = requestEvent.request;
+        SetPrototypeAdd(pendingRequests, request);
         // NOTE: Respond to the request. Note we do not await this async
         // method to allow the connection to handle multiple requests in
         // the case of h2.
@@ -161,11 +169,21 @@ function serve(args1, args2) {
         // [1]: https://deno.land/std@0.131.0/http/server.ts?source=#L338
         respond(requestEvent, currentHttpConn, options, snapshot).then(() => {
           ACTIVE_REQUESTS--;
+          SetPrototypeDelete(pendingRequests, request);
         });
       }
     } catch {
       // connection has been closed
     } finally {
+      // The connection closed in the middle of a request: the caller has
+      // gone, for example because the request idle timeout fired. Abort the
+      // signal of every request still waiting, so a handler that passed
+      // `req.signal` on can stop its work now.
+      if (currentHttpConn[connErrorSymbol] != null) {
+        for (const request of new SafeSetIterator(pendingRequests)) {
+          abortRequest(request);
+        }
+      }
       closeHttpConn(currentHttpConn);
     }
   };

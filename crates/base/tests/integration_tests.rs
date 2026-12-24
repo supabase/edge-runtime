@@ -2207,6 +2207,66 @@ async fn test_request_idle_timeout_streamed_response_first_chunk_timeout_secure(
   .await;
 }
 
+#[tokio::test]
+#[serial]
+async fn test_request_idle_timeout_aborts_request_signal() {
+  let tb = TestBedBuilder::new("./test_cases/main")
+    .with_per_worker_policy(None)
+    .with_server_flags(ServerFlags {
+      request_idle_timeout: RequestIdleTimeout::from_millis(None, Some(1000)),
+      ..Default::default()
+    })
+    .build()
+    .await;
+
+  // The handler sleeps for 5 s, so the 1 s idle timeout cuts the request.
+  let resp = tb
+    .request(|b| {
+      b.uri("/request-signal-on-idle-timeout")
+        .body(Body::empty())
+        .context("can't make request")
+    })
+    .await
+    .unwrap();
+
+  assert_eq!(resp.status().as_u16(), StatusCode::GATEWAY_TIMEOUT);
+
+  // The handler is still sleeping. Its request signal must be aborted now,
+  // not when it tries to respond. Ask the same worker, allowing a moment for
+  // it to notice that the connection has closed.
+  let mut aborted = false;
+
+  for _ in 0..20 {
+    let mut resp = tb
+      .request(|b| {
+        b.uri("/request-signal-on-idle-timeout/status")
+          .body(Body::empty())
+          .context("can't make request")
+      })
+      .await
+      .unwrap();
+
+    assert_eq!(resp.status().as_u16(), StatusCode::OK);
+
+    let buf = to_bytes(resp.body_mut()).await.unwrap();
+    let payload = serde_json::from_slice::<serde_json::Value>(&buf).unwrap();
+
+    aborted = payload.get("aborted").unwrap().as_bool().unwrap();
+    if aborted {
+      break;
+    }
+
+    sleep(Duration::from_millis(100)).await;
+  }
+
+  assert!(
+    aborted,
+    "request signal was not aborted by the idle timeout"
+  );
+
+  tb.exit(Duration::from_secs(TESTBED_DEADLINE_SEC)).await;
+}
+
 async fn test_request_idle_timeout_websocket_deno(
   maybe_tls: Option<Tls>,
   use_node_ws: bool,

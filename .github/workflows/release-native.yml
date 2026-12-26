@@ -12,7 +12,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64-darwin
           - runner: ubuntu-24.04
             target: x86_64-linux

@@ -2,7 +2,6 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::io::SeekFrom;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 

@@ -1,4 +1,7 @@
+use anyhow::bail;
+use anyhow::Context;
 use base::runtime;
+use base::utils::tls::CryptoProviderKind;
 use clap::builder::BoolishValueParser;
 use clap::builder::TypedValueParser;
 use clap::value_parser;
@@ -67,4 +70,25 @@ pub(super) fn resolve_deno_runtime_env() {
     "EDGE_RUNTIME_EVENT_WORKER_MAX_HEAP_SIZE_MIB",
     &runtime::EVENT_WORKER_MAX_HEAP_SIZE_MIB,
   );
+}
+
+const TLS_CRYPTO_PROVIDER_ENV: &str = "EDGE_RUNTIME_TLS_CRYPTO_PROVIDER";
+
+/// rustls has both ring and aws-lc-rs compiled in, so the process-wide
+/// provider must be chosen before anything builds a TLS config. Unset or empty
+/// means ring.
+pub(super) fn install_tls_crypto_provider() -> anyhow::Result<CryptoProviderKind>
+{
+  let kind = match std::env::var_os(TLS_CRYPTO_PROVIDER_ENV) {
+    None => CryptoProviderKind::default(),
+    Some(value) => match value.to_str() {
+      Some("") => CryptoProviderKind::default(),
+      Some(value) => value
+        .parse()
+        .with_context(|| format!("can't parse {TLS_CRYPTO_PROVIDER_ENV}"))?,
+      None => bail!("{TLS_CRYPTO_PROVIDER_ENV} is not valid UTF-8"),
+    },
+  };
+  let _ = kind.install_default();
+  Ok(kind)
 }

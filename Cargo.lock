@@ -2030,7 +2030,7 @@ dependencies = [
 [[package]]
 name = "deno_core"
 version = "0.324.0"
-source = "git+https://github.com/supabase/deno_core?branch=324-supabase#59ed635ef9f7c00cd13e9e08ca532394c949076a"
+source = "git+https://github.com/supabase/deno_core?branch=324-supabase#c76d3d7493c948e9503f0e1b5d060b9e7f324c44"
 dependencies = [
  "anyhow",
  "az",
@@ -2423,7 +2423,7 @@ dependencies = [
 [[package]]
 name = "deno_ops"
 version = "0.200.0"
-source = "git+https://github.com/supabase/deno_core?branch=324-supabase#59ed635ef9f7c00cd13e9e08ca532394c949076a"
+source = "git+https://github.com/supabase/deno_core?branch=324-supabase#c76d3d7493c948e9503f0e1b5d060b9e7f324c44"
 dependencies = [
  "proc-macro-rules",
  "proc-macro2",
@@ -7197,7 +7197,7 @@ dependencies = [
 [[package]]
 name = "serde_v8"
 version = "0.233.0"
-source = "git+https://github.com/supabase/deno_core?branch=324-supabase#59ed635ef9f7c00cd13e9e08ca532394c949076a"
+source = "git+https://github.com/supabase/deno_core?branch=324-supabase#c76d3d7493c948e9503f0e1b5d060b9e7f324c44"
 dependencies = [
  "num-bigint",
  "serde",

@@ -77,7 +77,7 @@ let
     cargoLock = {
       lockFile = ../Cargo.lock;
       outputHashes = {
-        "deno_core-0.324.0" = "sha256-WCEUKkCnDQ3VHILsf1hAnz1L1wlr9prTMgHKnzJ5cXc=";
+        "deno_core-0.324.0" = "sha256-O/bWZRFJbeEP73FtUcsKDrQ3DclYhcFrIqO4sZ3t5vM=";
         "v8-130.0.7" = "sha256-H/3Xv6amdL8jJa+BNs2YKjspx+tWFTB4JhqQEgAJAB4=";
         "eszip-0.80.0" = "sha256-KILUDqMpMbR9WuB7gE0a4kiRECVB2dTiOW++3sz2mBU=";
       };

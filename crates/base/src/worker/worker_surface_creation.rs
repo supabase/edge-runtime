@@ -95,6 +95,7 @@ mod request {
     } = msg;
 
     let _ = duplex_stream_tx.send((theirs, conn_token.clone()));
+    let stream_idle_token = conn_token.clone();
     let req_upgrade_type = get_upgrade_type(req.headers());
     let req_upgrade = req_upgrade_type
       .clone()
@@ -198,7 +199,11 @@ mod request {
 
         drop(res_tx.send(Ok(Response::from_parts(
           parts,
-          Body::wrap_stream(CancelOnWriteTimeout::new(body, dur)),
+          Body::wrap_stream(CancelOnWriteTimeout::new(
+            body,
+            dur,
+            stream_idle_token,
+          )),
         ))));
 
         return Ok(());

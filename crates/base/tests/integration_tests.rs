@@ -2133,6 +2133,7 @@ async fn test_request_idle_timeout_streamed_response(maybe_tls: Option<Tls>) {
       assert!(resp.content_length().is_none());
 
       let mut buf = Vec::<u8>::new();
+      let mut cut_short = false;
       let mut bytes_stream = resp.bytes_stream();
 
       loop {
@@ -2142,6 +2143,7 @@ async fn test_request_idle_timeout_streamed_response(maybe_tls: Option<Tls>) {
           }
 
           Some(Err(_)) => {
+            cut_short = true;
             break;
           }
 
@@ -2152,6 +2154,8 @@ async fn test_request_idle_timeout_streamed_response(maybe_tls: Option<Tls>) {
       }
 
       assert_eq!(&buf, b"meo");
+      // The client must be able to tell the cut from a finished response.
+      assert!(cut_short, "idle timeout ended the stream as if complete");
     }),
     TerminationToken::new()
   );
@@ -2206,6 +2210,7 @@ async fn test_request_idle_timeout_streamed_response_first_chunk_timeout(
       assert!(resp.content_length().is_none());
 
       let mut buf = Vec::<u8>::new();
+      let mut cut_short = false;
       let mut bytes_stream = resp.bytes_stream();
 
       loop {
@@ -2215,6 +2220,7 @@ async fn test_request_idle_timeout_streamed_response_first_chunk_timeout(
           }
 
           Some(Err(_)) => {
+            cut_short = true;
             break;
           }
 
@@ -2225,6 +2231,8 @@ async fn test_request_idle_timeout_streamed_response_first_chunk_timeout(
       }
 
       assert_eq!(&buf, b"");
+      // The client must be able to tell the cut from a finished response.
+      assert!(cut_short, "idle timeout ended the stream as if complete");
     }),
     TerminationToken::new()
   );

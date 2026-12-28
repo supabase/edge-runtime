@@ -82,35 +82,26 @@ const READ_ALL_BARRIER_MAX_PERMITS: usize = 10;
 #[derive(Debug)]
 pub enum EszipPayloadKind {
   JsBufferKind(JsBuffer),
+  /// An eszip compressed with brotli.
+  BrotliJsBufferKind(JsBuffer),
   VecKind(Vec<u8>),
   Eszip(EszipV2),
 }
 
-/// What the bundler puts in front of an eszip it compressed with brotli.
-const BROTLI_MARKER: &[u8] = b"EZBR";
-
-/// A copy of the eszip a main worker handed over, or what it holds if it is
-/// one as the bundler stores it.
-///
-/// That is decompressed into memory reserved for many times what came, which
+/// Decompresses an eszip into memory reserved for many times its size, which
 /// costs nothing until it is written: a buffer that grew as it filled would
 /// leave twice its size behind in the ones it outgrew.
-async fn handed_over(buffer: JsBuffer) -> Result<Vec<u8>, AnyError> {
+async fn decompress(compressed: JsBuffer) -> Result<Vec<u8>, AnyError> {
   const RESERVED_TIMES: usize = 16;
 
-  if !buffer.starts_with(BROTLI_MARKER) {
-    return Ok(Vec::from(&*buffer));
-  }
-
   tokio::task::spawn_blocking(move || {
-    let compressed = &buffer[BROTLI_MARKER.len()..];
     let mut eszip = Vec::new();
 
     // More than there is address space for is not to be had: it grows then.
     let _ = eszip.try_reserve_exact(compressed.len() * RESERVED_TIMES);
 
     std::io::Read::read_to_end(
-      &mut brotli::Decompressor::new(compressed, 64 * 1024),
+      &mut brotli::Decompressor::new(&*compressed, 64 * 1024),
       &mut eszip,
     )
     .context("failed to decompress the eszip")?;
@@ -717,8 +708,9 @@ pub async fn payload_to_eszip(
     EszipPayloadKind::Eszip(eszip) => Ok(LazyLoadableEszip::new(eszip, None)),
     _ => {
       let bytes = match eszip_payload_kind {
-        EszipPayloadKind::JsBufferKind(js_buffer) => {
-          handed_over(js_buffer).await?
+        EszipPayloadKind::JsBufferKind(js_buffer) => Vec::from(&*js_buffer),
+        EszipPayloadKind::BrotliJsBufferKind(js_buffer) => {
+          decompress(js_buffer).await?
         }
         EszipPayloadKind::VecKind(vec) => vec,
         _ => unreachable!(),

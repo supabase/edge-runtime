@@ -2,14 +2,12 @@ import { brotliCompressSync } from "node:zlib";
 
 console.log("main function started");
 
-// An eszip as the bundler stores it: compressed, behind a marker.
-function stored(eszip: Uint8Array): Uint8Array {
+// The eszip compressed with brotli, somewhere inside a larger buffer.
+function brotli(eszip: Uint8Array): Uint8Array {
   const compressed = brotliCompressSync(eszip);
-  const marker = new TextEncoder().encode("EZBR");
-  const bytes = new Uint8Array(marker.length + compressed.length);
-  bytes.set(marker);
-  bytes.set(compressed, marker.length);
-  return bytes;
+  const larger = new Uint8Array(4 + compressed.length + 4);
+  larger.set(compressed, 4);
+  return larger.subarray(4, 4 + compressed.length);
 }
 
 Deno.serve(async (req: Request) => {
@@ -19,7 +17,8 @@ Deno.serve(async (req: Request) => {
   const path_parts = pathname.split("/");
   const service_name = path_parts[1];
   const eszip = new Uint8Array(await req.arrayBuffer());
-  const maybeEszip = req.headers.has("x-stored") ? stored(eszip) : eszip;
+  const compress = req.headers.has("x-compress");
+  const maybeEszip = compress ? brotli(eszip) : eszip;
 
   if (!service_name || service_name === "") {
     const error = { msg: "missing function name in request" };
@@ -50,6 +49,7 @@ Deno.serve(async (req: Request) => {
       noModuleCache,
       envVars,
       maybeEszip,
+      maybeEszipEncoding: compress ? "br" : null,
     });
 
     // The worker has the eszip by now, whatever becomes of this buffer.

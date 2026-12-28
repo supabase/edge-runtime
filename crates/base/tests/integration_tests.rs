@@ -3101,8 +3101,7 @@ async fn test_should_be_able_to_bundle_against_various_exts() {
     }
   };
 
-  // As it comes, and as the bundler stores it.
-  for stored in [false, true] {
+  for compressed in [false, true] {
     let buf =
       get_eszip_buf("./test_cases/eszip-various-ext/npm-supabase/index.js")
         .await;
@@ -3114,8 +3113,8 @@ async fn test_should_be_able_to_bundle_against_various_exts() {
         format!("http://localhost:{}/meow", NON_SECURE_PORT),
       )
       .body(buf);
-    if stored {
-      req = req.header("x-stored", "1");
+    if compressed {
+      req = req.header("x-compress", "1");
     }
 
     integration_test!(

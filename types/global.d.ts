@@ -87,11 +87,9 @@ interface UserWorkerCreateOptions {
   customModuleRoot?: string | null;
   permissions?: PermissionsOptions | null;
 
-  /**
-   * The function's eszip, plain or as the bundler stores it: compressed with
-   * brotli, behind `EZBR`.
-   */
   maybeEszip?: Uint8Array | null;
+  /** How `maybeEszip` is compressed, if it is: `br` is brotli. */
+  maybeEszipEncoding?: "br" | null;
   maybeEntrypoint?: string | null;
   maybeModuleCode?: string | null;
 

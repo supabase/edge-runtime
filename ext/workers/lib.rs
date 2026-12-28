@@ -76,6 +76,7 @@ deno_core::extension!(
     op_user_worker_create,
     op_user_worker_fetch_build,
     op_user_worker_fetch_send,
+    op_user_worker_get,
     op_user_worker_cleanup_idle_workers,
     op_user_worker_mem_stats,
   ],
@@ -103,6 +104,13 @@ pub struct JsOtelConfig {
   propagators: HashSet<OtelPropagators>,
 }
 
+/// How an eszip is compressed, by HTTP's name for it.
+#[derive(Deserialize, Serialize, Debug)]
+pub enum JsEszipEncoding {
+  #[serde(rename = "br")]
+  Brotli,
+}
+
 pub type JsonMap = serde_json::Map<String, serde_json::Value>;
 
 #[derive(Deserialize, Serialize, Default, Debug)]
@@ -120,6 +128,7 @@ pub struct UserWorkerCreateOptions {
   permissions: Option<JsPermissionsOptions>,
 
   maybe_eszip: Option<JsBuffer>,
+  maybe_eszip_encoding: Option<JsEszipEncoding>,
   maybe_entrypoint: Option<String>,
   maybe_module_code: Option<String>,
 
@@ -217,6 +226,7 @@ pub async fn op_user_worker_create(
       permissions,
 
       maybe_eszip,
+      maybe_eszip_encoding,
       maybe_entrypoint,
       maybe_module_code,
 
@@ -291,7 +301,10 @@ pub async fn op_user_worker_create(
       static_patterns,
       timing: None,
 
-      maybe_eszip: maybe_eszip.map(EszipPayloadKind::JsBufferKind),
+      maybe_eszip: maybe_eszip.map(match maybe_eszip_encoding {
+        Some(JsEszipEncoding::Brotli) => EszipPayloadKind::BrotliJsBufferKind,
+        None => EszipPayloadKind::JsBufferKind,
+      }),
       maybe_module_code: maybe_module_code.map(String::into),
       maybe_entrypoint,
 
@@ -712,11 +725,34 @@ pub async fn op_user_worker_fetch_send(
   Ok(response)
 }
 
+/// The key of the worker a create would reuse for `pool_key`, if there is one.
+/// It is handed out to be sent a request, as a create hands it out.
+#[op2(async)]
+#[string]
+pub async fn op_user_worker_get(
+  state: Rc<RefCell<OpState>>,
+  #[string] pool_key: String,
+) -> Option<String> {
+  let rx = {
+    let op_state = state.borrow();
+    let (tx, rx) = oneshot::channel();
+    op_state
+      .borrow::<mpsc::UnboundedSender<UserWorkerMsgs>>()
+      .send(UserWorkerMsgs::Get(pool_key, tx))
+      .ok()?;
+    rx
+  };
+
+  rx.await.ok().flatten().map(|it| it.to_string())
+}
+
+/// Stops idle workers: all of them, or at most `max`.
 #[op2(async)]
 #[number]
 pub async fn op_user_worker_cleanup_idle_workers(
   state: Rc<RefCell<OpState>>,
   #[number] timeout_ms: usize,
+  #[serde] max: Option<usize>,
 ) -> usize {
   let msg_tx = {
     state
@@ -727,7 +763,7 @@ pub async fn op_user_worker_cleanup_idle_workers(
 
   let (tx, rx) = oneshot::channel();
   if msg_tx
-    .send(UserWorkerMsgs::TryCleanupIdleWorkers(timeout_ms, tx))
+    .send(UserWorkerMsgs::TryCleanupIdleWorkers(timeout_ms, max, tx))
     .is_err()
   {
     return 0;

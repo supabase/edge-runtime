@@ -82,8 +82,33 @@ const READ_ALL_BARRIER_MAX_PERMITS: usize = 10;
 #[derive(Debug)]
 pub enum EszipPayloadKind {
   JsBufferKind(JsBuffer),
+  /// An eszip compressed with brotli.
+  BrotliJsBufferKind(JsBuffer),
   VecKind(Vec<u8>),
   Eszip(EszipV2),
+}
+
+/// Decompresses an eszip into memory reserved for many times its size, which
+/// costs nothing until it is written: a buffer that grew as it filled would
+/// leave twice its size behind in the ones it outgrew.
+async fn decompress(compressed: JsBuffer) -> Result<Vec<u8>, AnyError> {
+  const RESERVED_TIMES: usize = 16;
+
+  tokio::task::spawn_blocking(move || {
+    let mut eszip = Vec::new();
+
+    // More than there is address space for is not to be had: it grows then.
+    let _ = eszip.try_reserve_exact(compressed.len() * RESERVED_TIMES);
+
+    std::io::Read::read_to_end(
+      &mut brotli::Decompressor::new(&*compressed, 64 * 1024),
+      &mut eszip,
+    )
+    .context("failed to decompress the eszip")?;
+
+    Ok(eszip)
+  })
+  .await?
 }
 
 async fn read_u32<R: futures::io::AsyncRead + Unpin>(
@@ -684,6 +709,9 @@ pub async fn payload_to_eszip(
     _ => {
       let bytes = match eszip_payload_kind {
         EszipPayloadKind::JsBufferKind(js_buffer) => Vec::from(&*js_buffer),
+        EszipPayloadKind::BrotliJsBufferKind(js_buffer) => {
+          decompress(js_buffer).await?
+        }
         EszipPayloadKind::VecKind(vec) => vec,
         _ => unreachable!(),
       };

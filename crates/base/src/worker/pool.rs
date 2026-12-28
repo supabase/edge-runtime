@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::convert::Infallible;
 use std::future::pending;
 use std::str::FromStr;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -286,6 +287,8 @@ pub struct WorkerPool {
   pub active_workers: HashMap<String, ActiveWorkerRegistry>,
   pub worker_pool_msgs_tx: mpsc::UnboundedSender<UserWorkerMsgs>,
   pub maybe_inspector: Option<Inspector>,
+  /// How many times a worker was handed a request or added.
+  uses: AtomicU64,
 
   // TODO: refactor this out of worker pool
   pub worker_event_sender:
@@ -318,6 +321,7 @@ impl WorkerPool {
       active_workers: HashMap::new(),
       maybe_inspector: inspector,
       worker_pool_msgs_tx,
+      uses: AtomicU64::new(0),
     }
   }
 
@@ -568,6 +572,7 @@ impl WorkerPool {
             exit: surface.exit,
             mem_check: surface.mem_check.clone(),
             cancel,
+            last_used: Arc::default(),
           };
 
           if worker_pool_msgs_tx
@@ -613,6 +618,7 @@ impl WorkerPool {
 
     registry.workers.insert(WorkerId(key, is_per_worker));
 
+    Self::mark_used(&self.uses, &profile);
     self.user_workers.insert(key, profile);
     self.metric_src.incl_active_user_workers();
 
@@ -635,6 +641,7 @@ impl WorkerPool {
       Some(worker) => {
         let policy = self.policy.supervisor_policy;
         let profile = worker.clone();
+        Self::mark_used(&self.uses, &profile);
         let exit = worker.exit.clone();
         let cancel = worker.cancel.clone();
         let (req_start_tx, req_end_tx) = profile.timing_tx_pair.clone();
@@ -755,22 +762,48 @@ impl WorkerPool {
     self.metric_src.decl_active_user_workers();
   }
 
-  async fn try_cleanup_idle_workers(&mut self, timeout_ms: usize) -> usize {
-    let mut rxs = vec![];
-    for profile in self.user_workers.values_mut() {
-      let (tx, rx) = oneshot::channel();
-      if profile.early_drop_tx.send(tx).is_ok() {
-        rxs.push(timeout(Duration::from_millis(timeout_ms as u64), rx));
-      }
-    }
+  fn mark_used(uses: &AtomicU64, profile: &UserWorkerProfile) {
+    let now = uses.fetch_add(1, Ordering::Relaxed);
+    profile.last_used.store(now, Ordering::Relaxed);
+  }
 
-    join_all(rxs)
-      .await
-      .into_iter()
-      .filter_map(|it| it.ok())
-      .map(|it| it.unwrap_or_default())
-      .filter(|it| *it)
-      .count()
+  /// Stops the workers that have nothing left to do, and returns how many: all
+  /// of them, or at most `max`, the least recently used first.
+  async fn try_cleanup_idle_workers(
+    &mut self,
+    timeout_ms: usize,
+    max: Option<usize>,
+  ) -> usize {
+    let ask = |profile: &UserWorkerProfile| {
+      let (tx, rx) = oneshot::channel();
+      let asked = profile.early_drop_tx.send(tx).is_ok();
+      async move {
+        asked
+          && timeout(Duration::from_millis(timeout_ms as u64), rx)
+            .await
+            .is_ok_and(|it| it.unwrap_or_default())
+      }
+    };
+
+    let Some(max) = max else {
+      return join_all(self.user_workers.values().map(ask))
+        .await
+        .into_iter()
+        .filter(|it| *it)
+        .count();
+    };
+
+    let mut profiles = self.user_workers.values().collect::<Vec<_>>();
+    profiles.sort_by_key(|it| it.last_used.load(Ordering::Relaxed));
+
+    let mut stopped = 0;
+    for profile in profiles {
+      if stopped == max {
+        break;
+      }
+      stopped += usize::from(ask(profile).await);
+    }
+    stopped
   }
 
   fn retire(&mut self, key: &Uuid) {
@@ -918,6 +951,11 @@ pub async fn create_user_worker_pool(
                 worker_pool.send_request(&key, req, res_tx, conn_token);
               }
 
+              Some(UserWorkerMsgs::Get(pool_key, res_tx)) => {
+                let _ =
+                  res_tx.send(worker_pool.maybe_active_worker(&pool_key, false));
+              }
+
               Some(UserWorkerMsgs::Idle(key)) => {
                 worker_pool.idle(&key);
               }
@@ -937,8 +975,8 @@ pub async fn create_user_worker_pool(
                 }
               }
 
-              Some(UserWorkerMsgs::TryCleanupIdleWorkers(timeout_ms, res_tx)) => {
-                let _ = res_tx.send(worker_pool.try_cleanup_idle_workers(timeout_ms).await);
+              Some(UserWorkerMsgs::TryCleanupIdleWorkers(timeout_ms, max, res_tx)) => {
+                let _ = res_tx.send(worker_pool.try_cleanup_idle_workers(timeout_ms, max).await);
               }
 
               Some(UserWorkerMsgs::InqueryMemoryUsage(tx)) => {

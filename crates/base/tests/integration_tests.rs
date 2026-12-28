@@ -1093,6 +1093,49 @@ async fn test_user_worker_reports_whether_it_was_reused() {
 
 #[tokio::test]
 #[serial]
+async fn test_main_finds_its_workers_and_stops_the_longest_idle() {
+  let tb = TestBedBuilder::new("./test_cases/main_user_workers_kept")
+    .with_per_worker_policy(None)
+    .build()
+    .await;
+
+  let mut res = tb
+    .request(|b| {
+      b.uri("/")
+        .method("GET")
+        .body(Body::empty())
+        .context("can't make request")
+    })
+    .await
+    .unwrap();
+
+  let buf = to_bytes(res.body_mut()).await.unwrap();
+  assert_eq!(
+    res.status(),
+    StatusCode::OK,
+    "{}",
+    String::from_utf8_lossy(&buf)
+  );
+
+  let body: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+  assert_eq!(
+    body,
+    json!({
+      "before": [],
+      "again": { "same": true, "reused": true },
+      "stoppedNone": 0,
+      "stoppedOne": 1,
+      "afterOne": ["a", "c"],
+      "stoppedAll": 2,
+      "afterAll": [],
+    })
+  );
+
+  tb.exit(Duration::from_secs(TESTBED_DEADLINE_SEC)).await;
+}
+
+#[tokio::test]
+#[serial]
 async fn test_request_queued_during_failed_boot_gets_boot_error() {
   // A request that queued up behind a boot that fails should get to try booting
   // the worker itself, rather than sit out the whole wait timeout and report
@@ -3058,18 +3101,21 @@ async fn test_should_be_able_to_bundle_against_various_exts() {
     }
   };
 
-  {
+  for compressed in [false, true] {
     let buf =
       get_eszip_buf("./test_cases/eszip-various-ext/npm-supabase/index.js")
         .await;
 
     let client = Client::new();
-    let req = client
+    let mut req = client
       .request(
         Method::POST,
         format!("http://localhost:{}/meow", NON_SECURE_PORT),
       )
       .body(buf);
+    if compressed {
+      req = req.header("x-compress", "1");
+    }
 
     integration_test!(
       "./test_cases/main_eszip",

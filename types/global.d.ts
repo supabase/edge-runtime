@@ -88,6 +88,8 @@ interface UserWorkerCreateOptions {
   permissions?: PermissionsOptions | null;
 
   maybeEszip?: Uint8Array | null;
+  /** How `maybeEszip` is compressed, if it is: `br` is brotli. */
+  maybeEszipEncoding?: "br" | null;
   maybeEntrypoint?: string | null;
   maybeModuleCode?: string | null;
 
@@ -198,7 +200,19 @@ declare namespace EdgeRuntime {
     ): Promise<Response>;
 
     static create(opts: UserWorkerCreateOptions): Promise<UserWorker>;
-    static tryCleanupIdleWorkers(timeoutMs: number): Promise<number>;
+    /**
+     * The worker `create()` would reuse for `poolKey`, or null: none is made.
+     * It is handed out to be sent a request, as `create()` hands it out.
+     */
+    static get(poolKey: string): Promise<UserWorker | null>;
+    /**
+     * Stops workers that have nothing left to do, and resolves to how many:
+     * all of them, or at most `max`, the least recently used first.
+     */
+    static tryCleanupIdleWorkers(
+      timeoutMs: number,
+      max?: number,
+    ): Promise<number>;
     static memStats(): Promise<
       Map<string, WorkerHeapStatisticsWithServicePath>
     >;

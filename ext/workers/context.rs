@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 use std::sync::RwLock;
@@ -178,6 +179,8 @@ pub struct UserWorkerProfile {
   pub status: TimingStatus,
   pub exit: WorkerExit,
   pub mem_check: Arc<RwLock<MemCheckState>>,
+  /// When it was last handed a request, by the pool's count of them.
+  pub last_used: Arc<AtomicU64>,
 }
 
 #[derive(Debug, Clone)]
@@ -314,9 +317,14 @@ pub enum UserWorkerMsgs {
     oneshot::Sender<Result<SendRequestResult, Error>>,
     Option<CancellationToken>,
   ),
+  /// Asks for the worker a create would reuse for a pool key, if there is one.
+  Get(String, oneshot::Sender<Option<Uuid>>),
   Idle(Uuid),
   Shutdown(Uuid),
-  TryCleanupIdleWorkers(usize, oneshot::Sender<usize>),
+  /// Stops workers that have nothing left to do, waiting up to so many
+  /// milliseconds for each to say so: all of them, or as many as are asked
+  /// for, the least recently used first.
+  TryCleanupIdleWorkers(usize, Option<usize>, oneshot::Sender<usize>),
   InqueryMemoryUsage(
     oneshot::Sender<HashMap<Uuid, WorkerHeapStatisticsWithServicePath>>,
   ),

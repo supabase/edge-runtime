@@ -18,11 +18,11 @@ let
   v8Artifacts = {
     "aarch64-darwin" = {
       archive = {
-        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7/librusty_v8_release_aarch64-apple-darwin.a.gz";
-        sha256 = "sha256-VYWg+9WekcHBJWEq49eAAVpc6g/PPaoZDm/j2DKNQLY=";
+        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7-patch.2/librusty_v8_release_aarch64-apple-darwin.a.gz";
+        sha256 = "sha256-0HU71Jd6PuUydNFPIynPXys0KN94s2aeLuSawDYv7MY=";
       };
       binding = {
-        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7/src_binding_release_aarch64-apple-darwin.rs";
+        url = "https://github.com/supabase/rusty_v8/releases/download/v130.0.7-patch.2/src_binding_release_aarch64-apple-darwin.rs";
         sha256 = "sha256-ytcUCd4V1MQkinakmT3rJsdow1RLVWrGqtMjava4BaU=";
       };
     };

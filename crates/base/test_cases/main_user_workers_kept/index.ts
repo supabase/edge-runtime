@@ -41,6 +41,7 @@ Deno.serve(async (req: Request) => {
   return Response.json({
     before,
     again: { same: again!.key === made.get("a"), reused: again!.reused },
+    stoppedNone: await userWorkers.tryCleanupIdleWorkers(1000, 0),
     // "a" was used last, so it outlives the others.
     stoppedOne: await userWorkers.tryCleanupIdleWorkers(1000, 1),
     afterOne: await up(),

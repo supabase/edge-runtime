@@ -190,7 +190,7 @@ class UserWorker {
     return worker;
   }
 
-  static async tryCleanupIdleWorkers(timeoutMs, max = 0) {
+  static async tryCleanupIdleWorkers(timeoutMs, max) {
     return await op_user_worker_cleanup_idle_workers(timeoutMs, max);
   }
 

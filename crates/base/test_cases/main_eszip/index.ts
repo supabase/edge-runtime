@@ -41,7 +41,7 @@ Deno.serve(async (req: Request) => {
     const envVarsObj = Deno.env.toObject();
     const envVars = Object.keys(envVarsObj).map((k) => [k, envVarsObj[k]]);
 
-    return await EdgeRuntime.userWorkers.create({
+    const worker = await EdgeRuntime.userWorkers.create({
       servicePath,
       memoryLimitMb,
       workerTimeoutMs,
@@ -51,6 +51,10 @@ Deno.serve(async (req: Request) => {
       envVars,
       maybeEszip,
     });
+
+    // The worker has the eszip by now, whatever becomes of this buffer.
+    maybeEszip.fill(0);
+    return worker;
   };
 
   const callWorker = async () => {

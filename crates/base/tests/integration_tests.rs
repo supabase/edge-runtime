@@ -1123,6 +1123,7 @@ async fn test_main_finds_its_workers_and_stops_the_longest_idle() {
     json!({
       "before": [],
       "again": { "same": true, "reused": true },
+      "stoppedNone": 0,
       "stoppedOne": 1,
       "afterOne": ["a", "c"],
       "stoppedAll": 2,

@@ -734,13 +734,13 @@ pub async fn op_user_worker_get(
   rx.await.ok().flatten().map(|it| it.to_string())
 }
 
-/// Stops idle workers, at most `max` of them unless that is 0.
+/// Stops idle workers: all of them, or at most `max`.
 #[op2(async)]
 #[number]
 pub async fn op_user_worker_cleanup_idle_workers(
   state: Rc<RefCell<OpState>>,
   #[number] timeout_ms: usize,
-  #[number] max: usize,
+  #[serde] max: Option<usize>,
 ) -> usize {
   let msg_tx = {
     state
@@ -751,11 +751,7 @@ pub async fn op_user_worker_cleanup_idle_workers(
 
   let (tx, rx) = oneshot::channel();
   if msg_tx
-    .send(UserWorkerMsgs::TryCleanupIdleWorkers(
-      timeout_ms,
-      (max > 0).then_some(max),
-      tx,
-    ))
+    .send(UserWorkerMsgs::TryCleanupIdleWorkers(timeout_ms, max, tx))
     .is_err()
   {
     return 0;

@@ -22,6 +22,7 @@ use base::integration_test;
 use base::integration_test_listen_fut;
 use base::integration_test_with_server_flag;
 use base::server::Builder;
+use base::server::OtelKind;
 use base::server::RequestIdleTimeout;
 use base::server::ServerEvent;
 use base::server::ServerFlags;
@@ -37,6 +38,7 @@ use base::worker;
 use base::worker::TerminationToken;
 use base::WorkerKind;
 use deno::deno_telemetry::OtelConfig;
+use deno::deno_telemetry::OtelConsoleConfig;
 use deno::DenoOptionsBuilder;
 use deno_core::error::AnyError;
 use deno_core::serde_json::json;
@@ -4686,6 +4688,35 @@ async fn test_rate_limit_retry_after_ms() {
         );
       }
     ),
+    TerminationToken::new()
+  );
+}
+
+/// Verifies that workers start when their console output is also captured as
+/// OTel logs, for both the main worker and a user worker.
+#[tokio::test]
+#[serial]
+async fn test_otel_console_capture() {
+  init_otel();
+
+  integration_test_with_server_flag!(
+    ServerFlags {
+      otel: Some(OtelKind::Main),
+      otel_console: Some(OtelConsoleConfig::Capture),
+      request_wait_timeout_ms: Some(30_000),
+      ..Default::default()
+    },
+    "./test_cases/otel-console-main",
+    NON_SECURE_PORT,
+    "otel-console-capture",
+    None,
+    None::<reqwest::RequestBuilder>,
+    None::<Tls>,
+    (|resp| async {
+      let res = resp.unwrap();
+      assert_eq!(res.status().as_u16(), 200);
+      assert_eq!(res.text().await.unwrap(), "ok");
+    }),
     TerminationToken::new()
   );
 }

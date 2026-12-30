@@ -41,6 +41,7 @@ const {
   DatePrototype,
   DatePrototypeGetTime,
   Error,
+  FunctionPrototypeBind,
   MapPrototypeEntries,
   MapPrototypeKeys,
   Number,
@@ -49,6 +50,7 @@ const {
   ObjectAssign,
   ObjectDefineProperty,
   ObjectEntries,
+  ObjectHasOwn,
   ObjectKeys,
   ObjectPrototypeIsPrototypeOf,
   ObjectValues,
@@ -1656,6 +1658,26 @@ export function builtinTracer(): Tracer {
 // able to register anything itself with the global registration methods.
 const OTEL_API_COMPAT_VERSION = "1.999.999";
 
+// Same as `core.wrapConsole`, which reads `globalThis.Deno.core` when it is
+// called. The runtime has already replaced `globalThis.Deno` by the time it
+// bootstraps this module, so use the imported `core` instead.
+// deno-lint-ignore no-explicit-any
+function wrapConsole(customConsole: any, otelConsole: any) {
+  const { callConsole } = core;
+  const keys = ObjectKeys(otelConsole);
+  for (let i = 0; i < keys.length; ++i) {
+    const key = keys[i];
+    customConsole[key] = ObjectHasOwn(customConsole, key)
+      ? FunctionPrototypeBind(
+        callConsole,
+        customConsole,
+        otelConsole[key],
+        customConsole[key],
+      )
+      : otelConsole[key];
+  }
+}
+
 export function bootstrap(
   config: [
     0 | 1,
@@ -1692,7 +1714,7 @@ export function bootstrap(
 
   switch (consoleConfig) {
     case otelConsoleConfig.capture:
-      core.wrapConsole(globalThis.console, new Console(otelLog));
+      wrapConsole(globalThis.console, new Console(otelLog));
       break;
     case otelConsoleConfig.replace:
       ObjectDefineProperty(
